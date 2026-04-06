@@ -3,106 +3,126 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 
-#define trigPin 9
-#define echoPin 8
-#define OLED_RESET 4
-Adafruit_SSD1306 display(OLED_RESET);
+#define SCREEN_WIDTH 128
+#define SCREEN_HEIGHT 64
+#define OLED_RESET    -1 // Use -1 if your OLED doesn't have a reset pin
+#define I2C_ADDRESS   0x3C
 
-#define redPin 5
-#define greenPin 6
-#define bluePin 7
-#define buzzerPin 10
+
+const int trigPin   = 9;
+const int echoPin   = 8;
+const int redPin    = 5;
+const int greenPin  = 6;
+const int bluePin   = 7;
+const int buzzerPin = 10;
+
+
+const int DIST_CLOSE  = 20;
+const int DIST_MEDIUM = 50;
+const int DIST_FAR    = 100;
+const int DIST_SAFE   = 100;
+
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 
 void setup() {
   Serial.begin(9600);
+  
   pinMode(trigPin, OUTPUT);
   pinMode(echoPin, INPUT);
-
   pinMode(redPin, OUTPUT);
   pinMode(greenPin, OUTPUT);
   pinMode(bluePin, OUTPUT);
-
   pinMode(buzzerPin, OUTPUT);
 
-  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);
+  if(!display.begin(SSD1306_SWITCHCAPVCC, I2C_ADDRESS)) {
+    Serial.println(F("SSD1306 allocation failed"));
+    for(;;); // Don't proceed, loop forever
+  }
   display.clearDisplay();
 }
 
 void loop() {
-  float duration;
-  float distance_cm;
-  float distance_in;
+  long duration;
+  float cm, inch;
 
+  // 1. Get Distance
   digitalWrite(trigPin, LOW);
   delayMicroseconds(2);
   digitalWrite(trigPin, HIGH);
   delayMicroseconds(10);
   digitalWrite(trigPin, LOW);
-
+  
   duration = pulseIn(echoPin, HIGH);
+  cm = duration * 0.034 / 2;
+  inch = cm / 2.54;
 
-  distance_cm = (duration / 2) / 29.1;
-  distance_in = (duration / 2) / 73.914;
+  // 2. Update Display
+  updateDisplay(cm, inch);
 
-  display.setCursor(30, 0);
-  display.setTextSize(1);
-  display.setTextColor(WHITE);
-  display.println("Range Finder");
-
-  display.setCursor(10, 20);
-  display.setTextSize(2);
-  display.setTextColor(WHITE);
-  display.println(distance_cm);
-  display.setCursor(90, 20);
-  display.setTextSize(2);
-  display.println("cm");
-
-  display.setCursor(10, 45);
-  display.setTextSize(2);
-  display.setTextColor(WHITE);
-  display.println(distance_in);
-  display.setCursor(90, 45);
-  display.setTextSize(2);
-  display.println("in");
-  display.display();
-
-  delay(500);
-  display.clearDisplay();
-
-  Serial.println(distance_cm);
-  Serial.println(distance_in);
-
-  if (distance_cm < 20) {
-    setColor(255, 0, 0);
-  } else if (distance_cm < 50) {
-    setColor(0, 0, 255);
-  } else if (distance_cm < 100) {
-    setColor(0, 255, 0);
+  // 3. LED Logic (Visual Alerts)
+  if (cm < DIST_CLOSE) {
+    setColor(255, 0, 0);   // Red
+  } else if (cm < DIST_MEDIUM) {
+    setColor(0, 0, 255);   // Blue
+  } else if (cm < DIST_FAR) {
+    setColor(0, 255, 0);   // Green
   } else {
-    setColor(0, 0, 0);
+    setColor(0, 0, 0);     // Off
   }
 
-  if (distance_cm < 20) {
-    tone(buzzerPin, 1000);
-  } else if (distance_cm < 50) {
-    for (int i = 0; i < 2; i++) {
-      tone(buzzerPin, 1000);
-      delay(500);
-      noTone(buzzerPin);
-      delay(500);
-    }
-  } else if (distance_cm < 90) {
-    tone(buzzerPin, 1000);
-    delay(1000);
-    noTone(buzzerPin);
-    delay(1000);
+  // 4. Buzzer Logic (Audio Alerts)
+  // Note: Using delay here will slow down the screen refresh.
+  if (cm < DIST_CLOSE) {
+    tone(buzzerPin, 1000); // Constant tone
+  } else if (cm < DIST_MEDIUM) {
+    playBeep(2, 200);      // 2 short beeps
+  } else if (cm < 90) {
+    playBeep(1, 500);      // 1 long beep
   } else {
     noTone(buzzerPin);
   }
+
+  delay(100); // Small delay to stabilize readings
 }
 
-void setColor(int redValue, int greenValue, int blueValue) {
-  analogWrite(redPin, redValue);
-  analogWrite(greenPin, greenValue);
-  analogWrite(bluePin, blueValue);
+// --- HELPER FUNCTIONS ---
+
+void updateDisplay(float d_cm, float d_in) {
+  display.clearDisplay();
+  display.setTextColor(WHITE);
+  
+  // Header
+  display.setTextSize(1);
+  display.setCursor(30, 0);
+  display.println("Range Finder");
+
+  // CM Value
+  display.setTextSize(2);
+  display.setCursor(10, 20);
+  display.print(d_cm, 1); // 1 decimal place
+  display.setCursor(90, 20);
+  display.println("cm");
+
+  // Inch Value
+  display.setCursor(10, 45);
+  display.print(d_in, 1);
+  display.setCursor(90, 45);
+  display.println("in");
+  
+  display.display();
+}
+
+void setColor(int r, int g, int b) {
+  analogWrite(redPin, r);
+  analogWrite(greenPin, g);
+  analogWrite(bluePin, b);
+}
+
+void playBeep(int count, int duration) {
+  for (int i = 0; i < count; i++) {
+    tone(buzzerPin, 1000);
+    delay(duration);
+    noTone(buzzerPin);
+    delay(duration);
+  }
 }
